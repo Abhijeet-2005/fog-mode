@@ -9,9 +9,11 @@ export function JourneyForm({
   onSubmit,
 }) {
   const corePresets = Object.values(SAMPLE_SCENARIOS).filter(
-    (item) => item.category === 'core',
-  );
-
+  (item) =>
+    item.category === 'core' ||
+    item.key === 'unknown' ||
+    item.key === 'cancelled',
+ );
   return (
     <section className="search-dock" id="planner" aria-label="My Journey connection search">
       <div className="search-console">

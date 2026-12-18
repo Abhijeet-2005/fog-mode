@@ -71,7 +71,7 @@ export const RISK_STATUS_META = {
     key: 'likely-missed',
     label: 'Likely Missed',
     headline: 'Likely to miss connecting train under current status',
-    ruleSummary: 'Margin <= -5 min, arrival after departure, or cancelled',
+    ruleSummary: 'margin < -5, arrival after departure, or cancelled',
   },
   unknown: {
     key: 'unknown',
@@ -81,12 +81,38 @@ export const RISK_STATUS_META = {
   },
 };
 
+
 export const RISK_THRESHOLD_RULES = [
-  { key: 'safe', label: 'Safe', rule: 'Margin > +10 min', guidance: 'Proceed normally; verify platform on arrival.' },
-  { key: 'at-risk', label: 'At Risk', rule: '+1 to +10 min margin', guidance: 'Keep luggage ready; move promptly on arrival.' },
-  { key: 'critical', label: 'Critical', rule: '-4 to 0 min margin', guidance: 'High risk of missing connection; review backup trains.' },
-  { key: 'likely-missed', label: 'Likely Missed', rule: 'Margin <= -5 min or arrival >= departure', guidance: 'Expect to miss onward train; plan alternative service.' },
-  { key: 'unknown', label: 'Unknown', rule: 'Missing, stale, or diverted timing', guidance: 'Do not rely on estimate; verify on station enquiry boards.' },
+  {
+    key: 'safe',
+    label: 'Safe',
+    rule: 'Margin > +10 min',
+    guidance: 'Proceed normally; verify platform on arrival.',
+  },
+  {
+    key: 'at-risk',
+    label: 'At Risk',
+    rule: '+1 to +10 min margin',
+    guidance: 'Keep luggage ready; move promptly on arrival.',
+  },
+  {
+    key: 'critical',
+    label: 'Critical',
+    rule: '-5 to 0 min margin',
+    guidance: 'High risk of missing connection; review backup trains.',
+  },
+  {
+    key: 'likely-missed',
+    label: 'Likely Missed',
+    rule: 'Margin < -5 min or available time <= 0',
+    guidance: 'Expect to miss onward train; plan alternative service.',
+  },
+  {
+    key: 'unknown',
+    label: 'Unknown',
+    rule: 'Missing, stale, or diverted timing',
+    guidance: 'Do not rely on estimate; verify on station enquiry boards.',
+  },
 ];
 
 export const RELIABILITY_MATRIX = {
@@ -640,11 +666,12 @@ export function computeAvailableTransferMinutes({
 /**
  * Classifies connection risk using non-overlapping thresholds:
  * - Unknown: missing/unreliable/diverted/stale data
- * - Likely Missed: cancelled, available <= 0, or margin <= -5
- * - Critical: -5 < margin <= 0
+ * - Likely Missed: cancelled, available <= 0, or margin < -5
+ * - Critical: -5 <= margin <= 0
  * - At Risk: 0 < margin <= 10
  * - Safe: margin > 10
  */
+
 export function classifyConnectionRisk({
   availableTransferMinutes,
   transferBufferMinutes,
@@ -654,6 +681,7 @@ export function classifyConnectionRisk({
   if (isCancelled) {
     return RISK_STATUS_META['likely-missed'];
   }
+
   if (
     !isDataReliable ||
     typeof availableTransferMinutes !== 'number' ||
@@ -664,17 +692,21 @@ export function classifyConnectionRisk({
 
   const margin = availableTransferMinutes - transferBufferMinutes;
 
-  if (availableTransferMinutes <= 0 || margin <= -5) {
+  if (availableTransferMinutes <= 0 || margin < -5) {
     return RISK_STATUS_META['likely-missed'];
   }
+
   if (margin <= 0) {
     return RISK_STATUS_META.critical;
   }
+
   if (margin <= 10) {
     return RISK_STATUS_META['at-risk'];
   }
+
   return RISK_STATUS_META.safe;
 }
+
 
 export function formatPlatformDisplay(platform, isVerified) {
   if (isVerified && platform) {

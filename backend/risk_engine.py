@@ -12,15 +12,7 @@ def calculate_connection_risk(
     and the passenger's required transfer buffer.
     """
 
-    if not data_available or data_stale or diverted:
-        return {
-            "status": "Unknown",
-            "margin_minutes": None,
-            "available_minutes": available_minutes,
-            "required_buffer_minutes": transfer_buffer,
-            "reason": "Reliable connection data is unavailable."
-        }
-
+    # Confirmed cancellation takes priority over missing timetable data.
     if cancelled:
         return {
             "status": "Likely Missed",
@@ -30,16 +22,25 @@ def calculate_connection_risk(
             "reason": "The connecting train is cancelled."
         }
 
+    if not data_available or data_stale or diverted:
+        return {
+            "status": "Unknown",
+            "margin_minutes": None,
+            "available_minutes": available_minutes,
+            "required_buffer_minutes": transfer_buffer,
+            "reason": "Reliable connection data is unavailable."
+        }
+
     margin = available_minutes - transfer_buffer
 
     if available_minutes <= 0 or margin < -5:
-      status = "Likely Missed"
+        status = "Likely Missed"
     elif margin <= 0:
         status = "Critical"
     elif margin <= 10:
-      status = "At Risk"
+        status = "At Risk"
     else:
-      status = "Safe"
+        status = "Safe"
 
     return {
         "status": status,

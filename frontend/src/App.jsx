@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useState } from 'react';
 import './App.css';
 import { Navbar } from './components/Navbar';
@@ -11,7 +12,10 @@ import {
   computeCountdownMetrics,
   SAMPLE_SCENARIOS,
 } from './data/sampleScenarios';
-import { fetchConnectionPreview, isLiveBackendConfigured } from './services/connectionApi';
+import {
+  fetchConnectionPreview,
+  isLiveBackendConfigured,
+} from './services/connectionApi';
 
 function getTodayIsoDate() {
   const now = new Date();
@@ -37,7 +41,7 @@ function scrollToSection(id) {
   }
 }
 
-const COOLDOWN_WINDOW_MS = 30000; // 30s interactive demo window representing 5m backend cooldown
+const COOLDOWN_WINDOW_MS = 30000;
 
 function App() {
   const defaultScenario = SAMPLE_SCENARIOS.critical;
@@ -58,9 +62,12 @@ function App() {
   const [preview, setPreview] = useState(() =>
     buildMonitoringPreview(initialJourney, 'critical', 0),
   );
+
+  const [apiError, setApiError] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [lastRefreshedAt, setLastRefreshedAt] = useState('');
   const [customAlerts, setCustomAlerts] = useState([]);
+
   const [cooldownState, setCooldownState] = useState({
     lastSentMs: 0,
     lastTriggeredAt: '',
@@ -72,34 +79,48 @@ function App() {
     const timer = setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
+
     return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
+
     fetchConnectionPreview(journey, {
       scenarioKey: activeScenarioKey,
       extraDelayMinutes: stressDelayMinutes,
-    }).then((nextPreview) => {
-      if (!cancelled) {
-        setPreview(nextPreview);
-      }
-    });
+    })
+      .then((nextPreview) => {
+        if (!cancelled) {
+          setPreview(nextPreview);
+          setApiError('');
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setApiError(
+            error.message || 'Unable to connect to backend.',
+          );
+        }
+      });
+
     return () => {
       cancelled = true;
     };
   }, [journey, activeScenarioKey, stressDelayMinutes]);
 
-  const activeScenario = SAMPLE_SCENARIOS[activeScenarioKey] || SAMPLE_SCENARIOS.critical;
+  const activeScenario =
+    SAMPLE_SCENARIOS[activeScenarioKey] || SAMPLE_SCENARIOS.critical;
 
   const countdown = useMemo(
     () =>
       computeCountdownMetrics({
         scenario: activeScenario,
         expectedArrival: preview.timing.expectedArrival,
-        connectingScheduledDeparture: preview.timing.connectingScheduledDeparture,
+        connectingScheduledDeparture:
+          preview.timing.connectingScheduledDeparture,
         elapsedSeconds,
-        isLiveFeed: isLiveBackendConfigured && !preview.isSampleData,
+        isLiveFeed: false,
       }),
     [activeScenario, preview, elapsedSeconds],
   );
@@ -126,6 +147,8 @@ function App() {
     setStressDelayMinutes(0);
     setElapsedSeconds(0);
     setCustomAlerts([]);
+    setApiError('');
+
     setJourney((prev) => ({
       ...prev,
       firstTrain: scenario.presetJourney.firstTrain,
@@ -143,41 +166,60 @@ function App() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    const nextPreview = await fetchConnectionPreview(journey, {
-      scenarioKey: activeScenarioKey,
-      extraDelayMinutes: stressDelayMinutes,
-    });
-    setPreview(nextPreview);
-    setLastRefreshedAt(formatTimeNow());
-    setActiveTab('overview');
-    scrollToSection('monitor');
+
+    try {
+      setApiError('');
+
+      const nextPreview = await fetchConnectionPreview(journey, {
+        scenarioKey: activeScenarioKey,
+        extraDelayMinutes: stressDelayMinutes,
+      });
+
+      setPreview(nextPreview);
+      setLastRefreshedAt(formatTimeNow());
+      setActiveTab('overview');
+      scrollToSection('monitor');
+    } catch (error) {
+      setApiError(error.message || 'Unable to assess connection.');
+    }
   };
 
   const handleRefreshPreview = async () => {
     const nowTime = formatTimeNow();
-    const nextPreview = await fetchConnectionPreview(journey, {
-      scenarioKey: activeScenarioKey,
-      extraDelayMinutes: stressDelayMinutes,
-    });
-    setPreview(nextPreview);
-    setLastRefreshedAt(nowTime);
-    setCustomAlerts((prev) => [
-      {
-        id: `sim-refresh-${Date.now()}`,
-        time: nowTime,
-        severity: nextPreview.riskStatus.key,
-        type: 'Simulated Refresh',
-        message: `Sample snapshot recalculated (${nextPreview.riskStatus.label}) using ${nextPreview.freshness.code} state.`,
-      },
-      ...prev,
-    ]);
+
+    try {
+      setApiError('');
+
+      const nextPreview = await fetchConnectionPreview(journey, {
+        scenarioKey: activeScenarioKey,
+        extraDelayMinutes: stressDelayMinutes,
+      });
+
+      setPreview(nextPreview);
+      setLastRefreshedAt(nowTime);
+
+      setCustomAlerts((prev) => [
+        {
+          id: `sim-refresh-${Date.now()}`,
+          time: nowTime,
+          severity: nextPreview.riskStatus.key,
+          type: 'Backend Refresh',
+          message: `Risk recalculated (${nextPreview.riskStatus.label}). Data remains sample/simulated.`,
+        },
+        ...prev,
+      ]);
+    } catch (error) {
+      setApiError(error.message || 'Unable to refresh connection data.');
+    }
   };
 
   const handleTriggerTestAlert = () => {
     const nowMs = Date.now();
     const nowTime = formatTimeNow();
+
     const withinCooldown =
-      cooldownState.lastSentMs > 0 && nowMs - cooldownState.lastSentMs < COOLDOWN_WINDOW_MS;
+      cooldownState.lastSentMs > 0 &&
+      nowMs - cooldownState.lastSentMs < COOLDOWN_WINDOW_MS;
 
     if (withinCooldown) {
       setCooldownState((prev) => ({
@@ -185,6 +227,7 @@ function App() {
         lastSuppressed: true,
         suppressedCount: prev.suppressedCount + 1,
       }));
+
       setCustomAlerts((prev) => [
         {
           id: `suppressed-${nowMs}`,
@@ -195,6 +238,7 @@ function App() {
         },
         ...prev,
       ]);
+
       return;
     }
 
@@ -204,13 +248,14 @@ function App() {
       lastTriggeredAt: nowTime,
       lastSuppressed: false,
     }));
+
     setCustomAlerts((prev) => [
       {
         id: `alert-${nowMs}`,
         time: nowTime,
         severity: preview.riskStatus.key,
         type: 'Test Alert Sent',
-        message: `Simulated passenger alert dispatched for ${journey.firstTrain} → ${journey.secondTrain} (${preview.riskStatus.label}).`,
+        message: `Simulated passenger alert created for ${journey.firstTrain} → ${journey.secondTrain} (${preview.riskStatus.label}).`,
       },
       ...prev,
     ]);
@@ -232,6 +277,21 @@ function App() {
             onApplyPreset={handleSwitchScenario}
             onSubmit={handleSubmit}
           />
+
+          {apiError && (
+            <div
+              role="alert"
+              style={{
+                padding: '12px 16px',
+                margin: '12px 0',
+                borderRadius: '8px',
+                background: '#FDECEC',
+                color: '#9B1C1C',
+              }}
+            >
+              Backend connection error: {apiError}
+            </div>
+          )}
 
           <ConnectionDashboard
             preview={preview}
